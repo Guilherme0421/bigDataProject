@@ -50,6 +50,14 @@ RUN wget --no-check-certificate -q https://repo1.maven.org/maven2/org/apache/had
     wget --no-check-certificate -q https://repo1.maven.org/maven2/io/delta/delta-spark_2.12/3.2.1/delta-spark_2.12-3.2.1.jar -P /usr/local/spark/jars/ && \
     wget --no-check-certificate -q https://repo1.maven.org/maven2/io/delta/delta-storage/3.2.1/delta-storage-3.2.1.jar -P /usr/local/spark/jars/
 
+# ------------------------------------------------------------
+# Conector Kafka do Spark (spark.read.format("kafka")) e dependências
+# ------------------------------------------------------------
+RUN wget --no-check-certificate -q https://repo1.maven.org/maven2/org/apache/spark/spark-sql-kafka-0-10_2.12/${SPARK_VERSION}/spark-sql-kafka-0-10_2.12-${SPARK_VERSION}.jar -P /usr/local/spark/jars/ && \
+    wget --no-check-certificate -q https://repo1.maven.org/maven2/org/apache/spark/spark-token-provider-kafka-0-10_2.12/${SPARK_VERSION}/spark-token-provider-kafka-0-10_2.12-${SPARK_VERSION}.jar -P /usr/local/spark/jars/ && \
+    wget --no-check-certificate -q https://repo1.maven.org/maven2/org/apache/kafka/kafka-clients/3.4.1/kafka-clients-3.4.1.jar -P /usr/local/spark/jars/ && \
+    wget --no-check-certificate -q https://repo1.maven.org/maven2/org/apache/commons/commons-pool2/2.11.1/commons-pool2-2.11.1.jar -P /usr/local/spark/jars/
+
 # Instala o MinIO Client (mc) - release comunitária disponível no GitHub
 # Implementações antigas mantidas comentadas:
 #RUN wget --no-check-certificate -q https://github.com/minio/mc/releases/download/RELEASE.2024-09-20T01-15-33Z/mc -O /usr/local/bin/mc && \

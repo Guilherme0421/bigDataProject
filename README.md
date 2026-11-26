@@ -170,6 +170,7 @@ Estes registros são as justificativas que entram no README final.
 |---|---|---|
 | `kafka/docker-compose.yml` | `cp-zookeeper`/`cp-kafka` de `7.2.2` para `7.7.1`; `kafka-ui` de `latest` para `v0.7.2`; removida a linha `version` | A 7.2.2 traz um Java 11 antigo com bug no **cgroup v2** (`NullPointerException` em `CgroupV2Subsystem`). O Zookeeper morria ao iniciar e derrubava os brokers. A 7.7.1 usa Java 17 e ainda suporta Zookeeper. Fixar a versão da UI garante reprodutibilidade |
 | `spark/Dockerfile` | Download do Spark de `downloads.apache.org` para `archive.apache.org` | O Spark 3.5.8 saiu do mirror principal (404). O `archive` guarda todas as versões de forma permanente |
+| `spark/Dockerfile` | JARs do conector Kafka (`spark-sql-kafka-0-10`, `spark-token-provider-kafka-0-10`, `kafka-clients 3.4.1`, `commons-pool2`) em `/usr/local/spark/jars/` | Necessário para `spark.read.format("kafka")`. Segue a orientação do professor (`delta/README.md`): em ambiente conteinerizado, incluir o JAR no build em vez de `spark.jars.packages`. Assim o job não depende de download na execução nem de `--packages` no `spark-submit` |
 | `airflow/docker-compose.yml` | Webserver e scheduler também na rede `mybridge` | No original, o Airflow ficava isolado na `airflow-net` e não alcançava o Kafka nem o MinIO (item 2a) |
 | `airflow/Dockerfile` + `requirements.txt` | Imagem própria (`airflow-bigdata:2.6.0`) com `kafka-python`, `boto3` e `pandas`, instalados com os constraints oficiais do Airflow 2.6 | A imagem oficial não tem o cliente Kafka. O build instala uma vez só. A alternativa `_PIP_ADDITIONAL_REQUIREMENTS` reinstala a cada subida e a documentação do Airflow a indica só para testes |
 | `airflow/dags/producer.py` | Baseado no exemplo `load_csv_to_kafka` do `pipeline/README.md` do professor. Lê o CSV do MinIO (`boto3` + pandas) e publica JSON com `kafka-python` | Segue a arquitetura do enunciado (origem no MinIO). Envia o dado **bruto** (texto, vazio vira `null`), porque a conversão de tipos é papel do Spark. Usa `acks="all"`, chave `Date_Time` e não tem `sleep` (lote) |
@@ -212,8 +213,8 @@ Guarde os prints e logs em uma pasta `evidencias/`:
 1. **2c/2d:** notebook `spark/notebooks/01_processamento_airquality.ipynb` lendo
    o Kafka em batch, renomeando colunas, convertendo tipos, criando `datetime`,
    removendo duplicatas e gravando Parquet particionado em
-   `s3a://air-quality/processed/airquality/`. Ainda falta decidir como incluir
-   o conector Kafka do Spark: `spark.jars.packages` ou JARs no Dockerfile.
+   `s3a://air-quality/processed/airquality/`. O conector Kafka já está na
+   imagem do Spark.
 2. Passar o notebook para um job `.py` executável.
 3. **2e:** DAG com as quatro tarefas, incluindo a forma de o Airflow disparar
    o job no contêiner do Spark.
