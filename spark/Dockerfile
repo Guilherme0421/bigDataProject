@@ -13,7 +13,7 @@ USER root
 # Instala as dependências necessárias e baixa/instala o Spark
 RUN apt-get update && \
     apt-get install -y --no-install-recommends openjdk-11-jdk wget curl && \
-    wget --no-check-certificate https://downloads.apache.org/spark/spark-$SPARK_VERSION/spark-$SPARK_VERSION-bin-hadoop$HADOOP_VERSION.tgz -O /tmp/spark.tgz && \
+    wget --no-check-certificate https://archive.apache.org/dist/spark/spark-$SPARK_VERSION/spark-$SPARK_VERSION-bin-hadoop$HADOOP_VERSION.tgz -O /tmp/spark.tgz && \
     tar xzvf /tmp/spark.tgz -C /usr/local/ && \
     mv /usr/local/spark-$SPARK_VERSION-bin-hadoop$HADOOP_VERSION $SPARK_HOME && \
     rm /tmp/spark.tgz && \
