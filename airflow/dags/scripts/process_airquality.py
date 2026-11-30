@@ -1,13 +1,3 @@
-"""
-Job PySpark do pipeline Air Quality (itens 2c e 2d do projeto).
-
-Lê o tópico Kafka em batch, interpreta o JSON, renomeia colunas, converte tipos,
-cria a coluna `datetime`, trata os dados e grava Parquet particionado no MinIO.
-Versão em script do notebook spark/notebooks/01_processamento_airquality.ipynb.
-
-Execução (tarefa run_spark_job da DAG):
-    spark-submit --master local[2] /opt/airflow/dags/scripts/process_airquality.py
-"""
 import os
 
 from pyspark.sql import SparkSession, Window
@@ -21,14 +11,12 @@ MINIO_ACCESS_KEY = os.getenv("MINIO_ACCESS_KEY", "minioadmin")
 MINIO_SECRET_KEY = os.getenv("MINIO_SECRET_KEY", "minioadmin")
 OUTPUT_PATH = os.getenv("OUTPUT_PATH", "s3a://air-quality/processed/airquality/")
 
-# Colunas do CSV de origem, na ordem original
 SOURCE_COLUMNS = [
     "Date", "Time", "CO", "PT08.S1(CO)", "NMHC(GT)", "C6H6", "PT08.S2(NMHC)",
     "NOx", "PT08.S3(NOx)", "NO2", "PT08.S4(NO2)", "PT08.S5(O3)",
     "Temperature", "Relative_Humidity", "Absolute_Humidity",
 ]
 
-# Nomes com "." e "()" viram snake_case, compatível com Parquet e SQL
 RENAME = {
     "CO": "co",
     "PT08.S1(CO)": "pt08_s1_co",
@@ -46,21 +34,24 @@ RENAME = {
 }
 MEASURES = list(RENAME.values())
 
-# Colunas que o Parquet final deve ter (usado também na validação da DAG)
 EXPECTED_COLUMNS = (
     ["kafka_offset", "kafka_timestamp", "datetime"] + MEASURES
     + ["processed_at", "year", "month"]
 )
 
 
-def build_spark_session(app_name: str = "airquality-processing", master: str = None) -> SparkSession:
-    """
-    SparkSession configurada para ler e gravar no MinIO via S3A.
-    master=None mantém o valor passado pelo spark-submit (--master).
-    """
+def build_spark_session(app_name: str = "airquality-processing", master: str = None,
+                        delta: bool = False) -> SparkSession:
     builder = SparkSession.builder.appName(app_name)
     if master:
         builder = builder.master(master)
+    if delta:
+        builder = (
+            builder
+            .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
+            .config("spark.sql.catalog.spark_catalog",
+                    "org.apache.spark.sql.delta.catalog.DeltaCatalog")
+        )
     spark = (
         builder
         .config("spark.hadoop.fs.s3a.endpoint", MINIO_ENDPOINT)
@@ -79,7 +70,6 @@ def build_spark_session(app_name: str = "airquality-processing", master: str = N
 
 
 def read_kafka(spark: SparkSession):
-    """Lê em batch tudo o que está no tópico no momento da execução."""
     return (
         spark.read.format("kafka")
         .option("kafka.bootstrap.servers", KAFKA_SERVERS)
@@ -91,7 +81,6 @@ def read_kafka(spark: SparkSession):
 
 
 def transform(raw):
-    """Parse do JSON, renomeação, tipos, datetime e tratamento."""
     json_schema = T.StructType([T.StructField(c, T.StringType()) for c in SOURCE_COLUMNS])
 
     parsed = raw.select(
@@ -107,13 +96,13 @@ def transform(raw):
         *[F.col(f"`{src}`").cast("double").alias(dst) for src, dst in RENAME.items()],
     )
 
-    # -200 indica leitura ausente no dataset da UCI; registros sem data são descartados
+    # -200 é o código de leitura ausente no dataset da UCI
     cleaned = typed.select(
         "kafka_offset", "kafka_timestamp", "datetime",
         *[F.when(F.col(c) == -200, None).otherwise(F.col(c)).alias(c) for c in MEASURES],
     ).filter(F.col("datetime").isNotNull())
 
-    # Uma leitura por datetime: mantém a de maior offset (a mais recente no Kafka)
+    # Em caso de duplicata, fica a leitura de maior offset
     latest_first = Window.partitionBy("datetime").orderBy(F.col("kafka_offset").desc())
     return (
         cleaned
@@ -141,7 +130,7 @@ def main() -> None:
 
     (
         processed
-        .repartition("year", "month")  # um arquivo por partição
+        .repartition("year", "month")
         .write
         .mode("overwrite")
         .partitionBy("year", "month")
