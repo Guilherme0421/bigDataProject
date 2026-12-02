@@ -1,222 +1,196 @@
-# bigDataProject — Pipeline Air Quality
+# Pipeline de Dados: Qualidade do Ar
 
 Projeto integrador da disciplina **Big Data e NoSQL** (IDP, 2026/2).
 
-> **Este README é um guia de trabalho.** Ele registra o andamento, as decisões e
-> como reproduzir o ambiente. Na entrega, vira o README final, com a descrição do
-> problema, as tecnologias, as justificativas, as instruções e os resultados
-> (item 7e do enunciado).
+Este pipeline de dados é containerizado e orquestrado pelo Airflow. Ele lê leituras de sensores de qualidade do ar a partir de um Data Lake (MinIO), transmite os dados pelo Kafka, processa com PySpark e organiza o resultado em um Lakehouse Delta (Bronze, Silver e Gold). As tabelas analíticas são carregadas no PostgreSQL e consumidas por um dashboard em Streamlit.
 
-Base: pastas `airflow`, `kafka`, `minio`, `spark` e `pipeline` do repositório
-do professor (`idp-bigdata`).
+| Documento | Conteúdo |
+|---|---|
+| [docs/instalacao.md](docs/instalacao.md) | Requisitos, primeira instalação, scripts de subida e problemas comuns |
+| [docs/uso.md](docs/uso.md) | Acessos, execução da DAG, consulta dos resultados e execução manual das etapas |
 
----
+## 1. Problema e dataset
 
-## 1. Objetivo e arquitetura
+O objetivo é monitorar poluentes urbanos e identificar quando passam dos limites legais, a partir de leituras horárias de sensores.
 
-Montar um pipeline de dados funcional, integrado e automatizado:
+| Item | Valor |
+|---|---|
+| Arquivo | `pipeline/airquality.csv` (separador `;`) |
+| Origem | Air Quality (UCI): estação de monitoramento em uma cidade italiana |
+| Volume | 6.941 leituras horárias, 15 colunas |
+| Período | 10/03/2004 a 04/04/2005 |
+| Variáveis | CO, NMHC, C6H6, NOx, NO₂, respostas de 5 sensores (PT08.*), temperatura e umidade |
 
-```text
-                  Apache Airflow (orquestração e validação)
-        ┆                  ┆                   ┆                   ┆
-        ▼                  ▼                   ▼                   ▼
-  MinIO (CSV)  ──▶  Kafka (JSON)  ──▶  Spark (transformação)  ──▶  MinIO (Parquet)
-  raw/airquality.csv   sensor_raw                                processed/airquality/
+Os alertas seguem os limites da **Diretiva Europeia 2008/50/CE**:
+
+| Regra | Condição |
+|---|---|
+| `NO2_1H` | NO₂ horário acima de 200 µg/m³ |
+| `CO_8H` | Média móvel de 8 h do CO acima de 10 mg/m³, com ao menos 6 leituras na janela |
+
+## 2. Arquitetura
+
+```mermaid
+flowchart LR
+    subgraph AF[Apache Airflow · DAG airquality_pipeline]
+        direction LR
+        CSV[(MinIO<br/>raw/airquality.csv)] -->|producer<br/>JSON| K[[Kafka<br/>tópico sensor_raw]]
+        K -->|PySpark| P[(MinIO<br/>Parquet)]
+        K -->|PySpark| B[(Bronze<br/>Delta)]
+        B -->|MERGE| S[(Silver<br/>Delta)]
+        S --> G[(Gold<br/>Delta)]
+        S --> PG[(PostgreSQL)]
+        G --> PG
+    end
+    PG --> ST[Streamlit<br/>dashboard]
+    PG --> PA[pgAdmin]
 ```
 
-| Componente | Papel | Endereço interno (rede `mybridge`) | Acesso pelo host |
+Todos os serviços rodam em contêineres Docker, cada um com o próprio `docker-compose.yml`, conectados pela rede externa `mybridge`.
+
+| Componente | Papel | Endereço interno | Acesso pelo host |
 |---|---|---|---|
-| MinIO | Data Lake: CSV de origem e Parquet de saída | `http://minio:9000` | http://localhost:9001 (`minioadmin`/`minioadmin`) |
+| MinIO | Data Lake: CSV de origem, Parquet e tabelas Delta | `minio:9000` | http://localhost:9001 |
 | Kafka (2 brokers + Zookeeper) | Ingestão e mensageria | `kafka1:9092`, `kafka2:9093` | Kafka UI: http://localhost:8083 |
-| Spark + Jupyter | Processamento com PySpark | `spark` | Jupyter: http://localhost:8889 |
-| Airflow (LocalExecutor + Postgres) | Orquestração da DAG | `airflow-webserver`, `airflow-scheduler` | http://localhost:8080 (`admin`/`admin`) |
+| Spark + Jupyter | Exploração e notebooks | `spark` | http://localhost:8889 |
+| Airflow (LocalExecutor) | Orquestração; executa os jobs PySpark com `spark-submit` | `airflow-webserver`, `airflow-scheduler` | http://localhost:8080 |
+| PostgreSQL | Camada de consulta rápida | `postgres-dw:5432` | `localhost:5432` |
+| pgAdmin | Administração do PostgreSQL | `pgadmin` | http://localhost:5050 |
+| Streamlit | Dashboard | `streamlit` | http://localhost:8501 |
 
-Dataset: `pipeline/airquality.csv`. São 6.941 leituras horárias de sensores entre
-10/03/2004 e 04/04/2005, separadas por `;`. A coluna `NMHC(GT)` tem valores vazios.
+### Fluxo da DAG
 
----
+```
+create_kafka_topic → run_producer → run_spark_job → validate_output
+  → bronze_ingest → silver_merge → gold_aggregations → load_postgres → validate_postgres
+```
 
-## 2. Andamento
+As quatro primeiras tarefas formam o pipeline base do enunciado: MinIO → Kafka → Spark → Parquet. As cinco seguintes formam a evolução da arquitetura.
 
-| Item do enunciado | Etapa | Status |
+### Tratamento dos dados (Spark)
+
+- Leitura do tópico Kafka em lote, do primeiro ao último offset.
+- Conversão do JSON e renomeação das colunas para `snake_case` (`PT08.S1(CO)` → `pt08_s1_co`).
+- Criação do `datetime` a partir de `Date` e `Time`, e conversão das medições para `double`.
+- O valor `-200`, que marca leitura ausente no dataset original, é convertido em nulo.
+- Remoção de duplicatas por `datetime`, mantendo a mensagem de maior offset.
+- Gravação em Parquet particionado por `year` e `month`.
+
+### Lakehouse (Delta Lake)
+
+| Camada | Caminho no MinIO | Escrita | Conteúdo |
+|---|---|---|---|
+| Bronze | `lakehouse/bronze/airquality` | Append | Mensagens cruas do Kafka, com `ingestion_id` (o `run_id` da DAG) e horário de ingestão |
+| Silver | `lakehouse/silver/airquality` | `MERGE` por `datetime` | Dados tratados, sem duplicatas, particionados por ano e mês |
+| Gold | `lakehouse/gold/hourly_profile` | Overwrite | Médias por hora do dia |
+| Gold | `lakehouse/gold/daily_summary` | Overwrite | Resumo diário, com o número de alertas |
+| Gold | `lakehouse/gold/alerts` | Overwrite | Leituras que violam as regras `NO2_1H` e `CO_8H` |
+
+A Bronze guarda o histórico de todas as ingestões. A Silver é idempotente: reprocessar o mesmo arquivo atualiza as linhas sem duplicar, e cada execução gera uma versão consultável por time travel.
+
+### PostgreSQL
+
+| Objeto | Origem | Uso |
 |---|---|---|
-| 2a | Ambiente Docker na rede `mybridge` | ✅ Concluído |
-| 2b | Producer Python: MinIO → Kafka (JSON) | ✅ Concluído: 6.941 mensagens em `sensor_raw` |
-| 2c | Processamento PySpark (Kafka → tratamento) | ⏳ Próximo |
-| 2d | Armazenamento em Parquet no MinIO | ⬜ |
-| 2e | DAG no Airflow: `create_kafka_topic → run_producer → run_spark_job → validate_output` | ⬜ |
-| 2f | Validação da execução completa | ⬜ |
-| 3 | Evolução da arquitetura (a definir) | ⬜ |
-| 7 | Entrega: diagrama, evidências, README final, `.zip` | ⬜ |
+| `readings` | Silver | Série horária completa |
+| `gold_hourly_profile`, `gold_daily_summary`, `gold_alerts` | Gold | Consultas analíticas |
+| `vw_monthly_summary`, `vw_alerts_by_month` | Views | Agregações mensais |
 
----
+O esquema é criado por `postgres/init/01_schema.sql`, com chaves primárias e índices. A carga usa `overwrite` com `truncate`, que mantém a estrutura, os índices e as views.
 
-## 3. Como subir o ambiente
+### Dashboard
 
-Rode os comandos a partir da raiz do repositório, nesta ordem. Neste computador
-o Docker precisa de `sudo`.
+O Streamlit consulta apenas o PostgreSQL. Ele tem filtros por mês ou dia, faixa de horário e tipo de alerta, e três abas: **Monitoramento**, **Exploração** e **Eventos**.
 
-### 3.1 Rede
+## 3. Tecnologias
 
-```bash
-docker network create mybridge || true
-```
-
-### 3.2 MinIO
-
-```bash
-cd minio && docker compose up -d && cd ..
-```
-
-No console (http://localhost:9001):
-
-1. Crie o bucket `air-quality`.
-2. Crie o caminho `raw`.
-3. Faça upload de `pipeline/airquality.csv`, que fica em `air-quality/raw/airquality.csv`.
-
-### 3.3 Kafka
-
-```bash
-cd kafka && docker compose up -d && cd ..
-```
-
-Para conferir, os dois brokers devem responder:
-
-```bash
-docker compose -f kafka/docker-compose.yml exec kafka1 kafka-broker-api-versions --bootstrap-server kafka1:9092 | grep -E '^kafka'
-```
-
-### 3.4 Spark + Jupyter
-
-```bash
-cd spark && ./permissions.sh && docker compose up -d --build && cd ..
-```
-
-Para pegar o token do Jupyter (abra na porta **8889**):
-
-```bash
-docker compose -f spark/docker-compose.yml logs spark | grep -E 'lab\?token=' | tail -1
-```
-
-### 3.5 Airflow
-
-Só na primeira vez:
-
-```bash
-cd airflow
-chmod +x *.sh
-sudo ./pre-setup.sh      # cria pastas, inicializa o banco e o usuário admin
-sudo ./post-setup.sh     # gera a chave Fernet e grava no docker-compose.yml
-sudo chown $USER:$USER docker-compose.yml fernet_key.txt
-sudo chown -R $USER:$USER dags plugins
-```
-
-Para subir ou atualizar (faz o build da imagem própria com as bibliotecas do pipeline):
-
-```bash
-docker compose up -d --build
-```
-
-### 3.6 Conferir a integração (item 2a)
-
-```bash
-docker network inspect mybridge --format '{{range .Containers}}{{.Name}} {{end}}'
-```
-
-O teste abaixo abre conexões de dentro do Airflow até o Kafka e o MinIO:
-
-```bash
-docker compose -f airflow/docker-compose.yml exec airflow-scheduler python -c "import socket; [print(h, p, 'OK') or socket.create_connection((h, p), 3).close() for h, p in [('kafka1', 9092), ('kafka2', 9093), ('minio', 9000)]]"
-```
-
----
-
-## 4. Executar etapas manualmente (testes)
-
-Criar o tópico. Na DAG, isso é a tarefa `create_kafka_topic`:
-
-```bash
-docker exec kafka-kafka1-1 kafka-topics --bootstrap-server kafka1:9092 --create --if-not-exists --topic sensor_raw --partitions 1 --replication-factor 2
-```
-
-Rodar o producer:
-
-```bash
-docker compose -f airflow/docker-compose.yml exec airflow-scheduler python /opt/airflow/dags/producer.py
-```
-
-Conferir quantas mensagens há no tópico:
-
-```bash
-docker exec kafka-kafka1-1 kafka-get-offsets --bootstrap-server kafka1:9092 --topic sensor_raw
-```
-
-Ler a primeira mensagem:
-
-```bash
-docker exec kafka-kafka1-1 kafka-console-consumer --bootstrap-server kafka1:9092 --topic sensor_raw --from-beginning --max-messages 1 --property print.key=true
-```
-
-> Cada execução do producer publica todas as linhas de novo. Na DAG, o tópico vai
-> ser recriado a cada execução, para evitar duplicatas.
-
----
-
-## 5. Decisões técnicas e ajustes no material de base
-
-Estes registros são as justificativas que entram no README final.
-
-| Onde | Mudança | Motivo |
+| Tecnologia | Versão | Uso |
 |---|---|---|
-| `kafka/docker-compose.yml` | `cp-zookeeper`/`cp-kafka` de `7.2.2` para `7.7.1`; `kafka-ui` de `latest` para `v0.7.2`; removida a linha `version` | A 7.2.2 traz um Java 11 antigo com bug no **cgroup v2** (`NullPointerException` em `CgroupV2Subsystem`). O Zookeeper morria ao iniciar e derrubava os brokers. A 7.7.1 usa Java 17 e ainda suporta Zookeeper. Fixar a versão da UI garante reprodutibilidade |
-| `spark/Dockerfile` | Download do Spark de `downloads.apache.org` para `archive.apache.org` | O Spark 3.5.8 saiu do mirror principal (404). O `archive` guarda todas as versões de forma permanente |
-| `spark/Dockerfile` | JARs do conector Kafka (`spark-sql-kafka-0-10`, `spark-token-provider-kafka-0-10`, `kafka-clients 3.4.1`, `commons-pool2`) em `/usr/local/spark/jars/` | Necessário para `spark.read.format("kafka")`. Segue a orientação do professor (`delta/README.md`): em ambiente conteinerizado, incluir o JAR no build em vez de `spark.jars.packages`. Assim o job não depende de download na execução nem de `--packages` no `spark-submit` |
-| `airflow/docker-compose.yml` | Webserver e scheduler também na rede `mybridge` | No original, o Airflow ficava isolado na `airflow-net` e não alcançava o Kafka nem o MinIO (item 2a) |
-| `airflow/Dockerfile` + `requirements.txt` | Imagem própria (`airflow-bigdata:2.6.0`) com `kafka-python`, `boto3` e `pandas`, instalados com os constraints oficiais do Airflow 2.6 | A imagem oficial não tem o cliente Kafka. O build instala uma vez só. A alternativa `_PIP_ADDITIONAL_REQUIREMENTS` reinstala a cada subida e a documentação do Airflow a indica só para testes |
-| `airflow/dags/producer.py` | Baseado no exemplo `load_csv_to_kafka` do `pipeline/README.md` do professor. Lê o CSV do MinIO (`boto3` + pandas) e publica JSON com `kafka-python` | Segue a arquitetura do enunciado (origem no MinIO). Envia o dado **bruto** (texto, vazio vira `null`), porque a conversão de tipos é papel do Spark. Usa `acks="all"`, chave `Date_Time` e não tem `sleep` (lote) |
-| `.gitignore` | Ignora dados do MinIO, logs e banco do Airflow, config do Jupyter e `fernet_key.txt` | Não versionar estado dos contêineres nem segredos |
+| Docker / Docker Compose | v2 | Conteinerização |
+| MinIO | RELEASE.2025-10-15 | Armazenamento de objetos (S3) |
+| Apache Kafka (Confluent) | 7.7.1 | Mensageria |
+| Apache Spark / PySpark | 3.5.8 | Processamento |
+| Delta Lake | 3.2.1 | Lakehouse (ACID, MERGE, time travel) |
+| Apache Airflow | 2.6.0 (Python 3.9) | Orquestração |
+| PostgreSQL | 16 | Banco de consulta |
+| Streamlit + Plotly | 1.40 / 5.24 | Dashboard |
 
-> **Atenção:** o `post-setup.sh` grava a chave Fernet dentro do
-> `airflow/docker-compose.yml`. Num repositório público, ela deveria ir para um `.env`.
+## 4. Estrutura do repositório
 
----
+```
+.
+├── airflow/
+│   ├── Dockerfile                  # Airflow + Java 17 + PySpark 3.5.8 + JARs
+│   ├── docker-compose.yml
+│   ├── requirements.txt
+│   └── dags/
+│       ├── airquality_pipeline.py  # DAG
+│       ├── producer.py             # MinIO → Kafka
+│       └── scripts/
+│           ├── process_airquality.py   # Kafka → Parquet
+│           └── lakehouse.py            # Bronze, Silver, Gold e carga no PostgreSQL
+├── kafka/          # Zookeeper, 2 brokers e Kafka UI
+├── minio/
+├── postgres/
+│   ├── init/01_schema.sql
+│   └── pgadmin/servers.json
+├── spark/
+│   ├── Dockerfile
+│   └── notebooks/
+│       ├── 01_processamento_airquality.ipynb
+│       └── 02_lakehouse_airquality.ipynb
+├── streamlit/
+│   └── app.py
+├── pipeline/airquality.csv
+├── docs/
+├── start.sh
+└── stop.sh
+```
 
-## 6. Problemas encontrados
+## 5. Início rápido
 
-| Sintoma | Causa | Solução |
+Com o ambiente já instalado ([docs/instalacao.md](docs/instalacao.md)):
+
+```bash
+./start.sh
+```
+
+Em seguida, dispare a DAG `airquality_pipeline` no Airflow (http://localhost:8080) e abra o dashboard em http://localhost:8501. Para parar tudo:
+
+```bash
+./stop.sh
+```
+
+## 6. Resultados
+
+Os números abaixo são de uma execução completa da DAG:
+
+| Métrica | Valor |
+|---|---|
+| Mensagens publicadas no Kafka | 6.941 |
+| Registros no Parquet e na Silver | 6.941 (nenhuma perda no tratamento) |
+| Partições ano/mês | 14 |
+| Dias no resumo diário | 341 |
+| Alertas `NO2_1H` | 341 (máximo de 333 µg/m³) |
+| Alertas `CO_8H` | 0: a média de 8 h do CO não passou de 10 mg/m³ |
+| Dia com mais alertas | 12/02/2005 (19 horas acima do limite) |
+| Horários com maior NO₂ médio | 19h, 18h e 20h (pico de trânsito no fim da tarde) |
+
+## 7. Decisões técnicas
+
+| Onde | Decisão | Motivo |
 |---|---|---|
-| Kafka UI carregando sem parar; `kafka1` em `Exited (1)` com `UnknownHostException: zookeeper` | O Zookeeper caía antes (bug do Java no cgroup v2) | Atualizar as imagens para 7.7.1 (seção 5) e rodar `docker compose down -v && docker compose up -d` |
-| `docker ps` mostra o broker `Up`, mas ele não responde | O broker fica alguns segundos tentando o Zookeeper antes de cair | Conferir com `docker compose ps -a` |
-| `ModuleNotFoundError: No module named 'kafka'` no Airflow | Os contêineres ainda usavam a imagem oficial | `docker compose build && docker compose up -d --force-recreate` |
-| Permissão negada ao editar `airflow/dags` | A pasta foi criada com dono `50000` pelo `pre-setup.sh` | `sudo chown -R $USER:$USER dags plugins` (o Airflow só precisa ler) |
+| `kafka/docker-compose.yml` | Imagens Confluent de 7.2.2 para 7.7.1; `kafka-ui` fixada em v0.7.2 | A 7.2.2 traz um Java 11 com bug no cgroup v2, que derrubava o Zookeeper e os brokers. A 7.7.1 usa Java 17 e ainda suporta Zookeeper |
+| `spark/Dockerfile` | Download do Spark pelo `archive.apache.org` | O Spark 3.5.8 saiu do mirror principal |
+| `spark/Dockerfile` | JARs do conector Kafka incluídos no build | Segue a orientação do material de base: em ambiente conteinerizado, incluir os JARs na imagem em vez de baixar na execução |
+| `airflow/docker-compose.yml` | Webserver e scheduler também na rede `mybridge` | No original, o Airflow não alcançava Kafka, MinIO e PostgreSQL |
+| `airflow/Dockerfile` | Imagem própria com Java 17 (copiado da `eclipse-temurin`), PySpark 3.5.8, Delta e os JARs | O Airflow executa os jobs com `spark-submit` em modo local. O Debian bullseye da imagem base está sem suporte e o `apt` falha, por isso o Java vem de outra imagem |
+| `airflow/Dockerfile` | PySpark instalado fora dos constraints do Airflow | Os constraints fixam o PySpark 3.4.0; a 3.5.8 mantém a mesma versão do contêiner Spark |
+| `producer.py` | Publica o dado bruto (texto, vazio vira `null`), com `acks="all"` e chave `Date_Time` | A conversão de tipos é papel do Spark; `acks="all"` garante a gravação nas duas réplicas |
+| `create_kafka_topic` | O tópico é recriado a cada execução | Evita que o Spark leia mensagens de execuções anteriores |
+| `lakehouse.py` | Silver com `MERGE` por `datetime` | Reprocessar não duplica dados, e o histórico de versões fica disponível |
+| `postgres/` | Serviço chamado `postgres-dw` | Evita conflito de nome com o PostgreSQL interno do Airflow (`postgres`) |
+| `lakehouse.py` | Carga JDBC com `truncate` | Preserva as tabelas, os índices e as views criados pelo `init.sql` |
+| `streamlit/` | Dashboard lê só do PostgreSQL | As agregações já saem prontas da Gold, e as consultas são rápidas |
 
----
-
-## 7. Evidências para a entrega (item 7d)
-
-Guarde os prints e logs em uma pasta `evidencias/`:
-
-- [ ] `docker ps` com todos os contêineres e `docker network inspect mybridge`
-- [ ] Teste de conectividade Airflow → Kafka/MinIO (três `OK`)
-- [ ] MinIO: bucket `air-quality` com `raw/airquality.csv`
-- [ ] Kafka UI: 2 brokers online e tópico `sensor_raw` com mensagens
-- [ ] Saída do producer (`Ingestão concluída: 6941 mensagens`) e `kafka-get-offsets`
-- [ ] Notebook Spark executado
-- [ ] MinIO: Parquet em `processed/airquality/`
-- [ ] DAG executada no Airflow (Graph e logs das tarefas)
-- [ ] Funcionalidades adicionais
-
----
-
-## 8. Próximos passos
-
-1. **2c/2d:** notebook `spark/notebooks/01_processamento_airquality.ipynb` lendo
-   o Kafka em batch, renomeando colunas, convertendo tipos, criando `datetime`,
-   removendo duplicatas e gravando Parquet particionado em
-   `s3a://air-quality/processed/airquality/`. O conector Kafka já está na
-   imagem do Spark.
-2. Passar o notebook para um job `.py` executável.
-3. **2e:** DAG com as quatro tarefas, incluindo a forma de o Airflow disparar
-   o job no contêiner do Spark.
-4. **3:** escolher as funcionalidades de evolução (Lakehouse Bronze/Silver/Gold,
-   banco para consultas, API, dashboard…).
+O `post-setup.sh` do Airflow grava a chave Fernet dentro de `airflow/docker-compose.yml`. Num repositório público, ela deveria ficar em um arquivo `.env`.
