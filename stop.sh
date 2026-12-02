@@ -1,6 +1,6 @@
 #!/bin/bash
 
-for svc in airflow postgres spark kafka minio; do
+for svc in streamlit airflow postgres spark kafka minio; do
     docker compose -f "$svc/docker-compose.yml" stop
 done
 
