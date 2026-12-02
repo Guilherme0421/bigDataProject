@@ -25,7 +25,7 @@ POSTGRES_CONN = {
 
 
 def create_kafka_topic():
-    # Recriado a cada execução para não acumular mensagens de execuções anteriores
+    # criado novamente a cada execução para não acumular mensagens de execuções anteriores
     from kafka.admin import KafkaAdminClient, NewTopic
     from kafka.errors import TopicAlreadyExistsError
 

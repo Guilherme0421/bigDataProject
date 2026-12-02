@@ -24,7 +24,7 @@ def read_source_csv() -> pd.DataFrame:
         aws_secret_access_key=MINIO_SECRET_KEY,
     )
     obj = s3.get_object(Bucket=BUCKET, Key=SOURCE_KEY)
-    # Tudo como texto: a conversão de tipos é feita no Spark
+    # tudo como texto: a conversão de tipos é feita no spark
     df = pd.read_csv(io.BytesIO(obj["Body"].read()), sep=";", dtype=str)
     return df.dropna(how="all")
 
@@ -43,7 +43,7 @@ def run_producer(delay: float = 0.0) -> int:
 
     sent = 0
     for record in df.to_dict(orient="records"):
-        # NaN não é JSON válido
+        # NaN não é considerado JSON válido
         message = {k: (None if pd.isna(v) else v) for k, v in record.items()}
         key = f"{message.get('Date')}_{message.get('Time')}"
         producer.send(KAFKA_TOPIC, key=key, value=message)

@@ -2,14 +2,14 @@
 
 Projeto integrador da disciplina **Big Data e NoSQL** (IDP, 2026/2).
 
-Este pipeline, orquestrado pelo Airflow, lê dados de sensores de qualidade do ar no MinIO e os envia pelo Kafka. Depois processa com PySpark, organiza em um Lakehouse Delta (Bronze, Silver e Gold), carrega no PostgreSQL e exibe em um dashboard Streamlit.
+Pipeline orquestrado pelo Airflow, lê dados de sensores de qualidade do ar no MinIO e os envia pelo Kafka. Depois processa com PySpark, organiza em um Lakehouse Delta (Bronze, Silver e Gold), carrega no PostgreSQL e exibe em um dashboard Streamlit.
 
 - [Manual de instalação](docs/instalacao.md)
 - [Manual de uso](docs/uso.md)
 
 ## Dataset
 
-O arquivo é o `pipeline/airquality.csv` (Air Quality, UCI), com 6.941 leituras horárias de poluentes e clima entre 03/2004 e 04/2005.
+O arquivo é o `pipeline/airquality.csv`, com 6.941 leituras horárias de poluentes e clima entre 03/2004 e 04/2005.
 
 Os alertas seguem a Diretiva Europeia 2008/50/CE:
 - NO₂ acima de 200 µg/m³ na hora;
@@ -17,20 +17,7 @@ Os alertas seguem a Diretiva Europeia 2008/50/CE:
 
 ## Arquitetura
 
-```mermaid
-flowchart LR
-    subgraph AF[Apache Airflow]
-        direction LR
-        CSV[(MinIO<br/>CSV)] -->|producer| K[[Kafka]]
-        K -->|PySpark| P[(MinIO<br/>Parquet)]
-        K -->|PySpark| B[(Bronze)]
-        B --> S[(Silver)]
-        S --> G[(Gold)]
-        S --> PG[(PostgreSQL)]
-        G --> PG
-    end
-    PG --> ST[Streamlit]
-```
+![Arquitetura do pipeline](docs/arquitetura.png)
 
 Cada serviço tem seu próprio `docker-compose.yml`, e todos se comunicam pela rede `mybridge`.
 
