@@ -2,7 +2,7 @@ FROM eclipse-temurin:17-jre AS java
 
 FROM apache/airflow:2.6.0-python3.9
 
-# JRE copiado da imagem Temurin: o bullseye da imagem do Airflow está sem suporte e o apt não instala o Java
+# JRE copiado da imagem Temurin
 COPY --from=java /opt/java/openjdk /opt/java/openjdk
 ENV JAVA_HOME=/opt/java/openjdk
 ENV PATH="${JAVA_HOME}/bin:${PATH}"
@@ -15,7 +15,7 @@ RUN pip install --no-cache-dir "apache-airflow==2.6.0" -r /requirements.txt \
 ENV SPARK_VERSION=3.5.8
 RUN pip install --no-cache-dir pyspark==${SPARK_VERSION} py4j==0.10.9.7 delta-spark==3.2.1
 
-# JARs S3A (MinIO), Kafka e Delta com as mesmas versões do spark/Dockerfile, mais o driver JDBC do PostgreSQL
+# JARs (MinIO), Kafka e Delta com as mesmas versões do spark/Dockerfile, mais o driver JDBC do PostgreSQL
 RUN python - <<'EOF'
 import os, urllib.request
 import pyspark

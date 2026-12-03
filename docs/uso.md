@@ -15,7 +15,7 @@
 
 1. No Airflow, abra a DAG `airquality_pipeline`.
 2. Clique em **Trigger DAG**.
-3. Acompanhe a execução pela aba **Graph**. Ela leva cerca de 5 minutos.
+3. Acompanhe a execução pela aba **Graph**.
 
 | Tarefa | O que faz |
 |---|---|

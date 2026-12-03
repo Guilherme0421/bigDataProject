@@ -1,6 +1,6 @@
 # Manual de instalação
 
-**Requisitos:** Docker com Compose v2, cerca de 8 GB de RAM livres e internet no primeiro build. Se o seu usuário não estiver no grupo `docker`, use `sudo` nos comandos.
+**Requisitos:** Docker com Compose, internet no primeiro build. Se o usuário não estiver no grupo `docker`, use `sudo` nos comandos.
 
 ## Primeira instalação
 
@@ -84,4 +84,3 @@ O `stop.sh` usa `docker compose stop`, que preserva os dados. Evite `docker comp
 | Kafka UI não carrega os brokers | `docker compose down -v && docker compose up -d` em `kafka/` |
 | Notebook dá `Py4JJavaError` ao ler o Kafka | Execute a DAG antes, para criar e popular o tópico |
 | Tabelas não aparecem no PostgreSQL | `docker compose down -v && docker compose up -d` em `postgres/` |
-| Mudança no `app.py` não aparece no dashboard | `docker compose restart` em `streamlit/` |
