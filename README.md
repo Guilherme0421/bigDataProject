@@ -4,6 +4,8 @@ Projeto integrador da disciplina **Big Data e NoSQL** (IDP, 2026/2).
 
 Pipeline orquestrado pelo Airflow, lê dados de sensores de qualidade do ar no MinIO e os envia pelo Kafka. Depois processa com PySpark, organiza em um Lakehouse Delta (Bronze, Silver e Gold), carrega no PostgreSQL e exibe em um dashboard Streamlit.
 
+Este projeto é um protótipo. O próximo passo é substituir o CSV histórico por uma integração via API com os dados do INMET (Instituto Nacional de Meteorologia), para acompanhar as condições do tempo com dados atualizados. E também programar datas de atualização das DAGs para automatizar a ingestão dos dados.
+
 - [Manual de instalação](docs/instalacao.md)
 - [Manual de uso](docs/uso.md)
 
