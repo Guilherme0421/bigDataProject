@@ -70,7 +70,6 @@ stop.sh      Para todos os serviços
 
 | Decisão | Motivo |
 |---|---|
-| Kafka 7.7.1 em vez de 7.2.2 | A 7.2.2 falha em hosts com cgroup v2 |
 | Imagem própria do Airflow com Java, PySpark e Delta | O Airflow executa os jobs com `spark-submit` |
 | Tópico recriado a cada execução | Evita reler mensagens antigas |
 | Silver com `MERGE` por `datetime` | Reprocessar não duplica dados |
