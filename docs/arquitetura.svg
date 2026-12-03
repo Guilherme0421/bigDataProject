@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="880" viewBox="0 0 1400 880" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="seta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#334155"/>
+    </marker>
+    <marker id="seta-cinza" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/>
+    </marker>
+    <style>
+      .titulo { font-size: 15px; font-weight: 700; fill: #0f172a; }
+      .sub { font-size: 12.5px; fill: #475569; }
+      .rotulo { font-size: 12px; fill: #334155; }
+      .grupo { font-size: 13px; font-weight: 700; fill: #64748b; letter-spacing: .06em; }
+      .linha { stroke: #334155; stroke-width: 1.8; fill: none; marker-end: url(#seta); }
+      .tracejada { stroke: #94a3b8; stroke-width: 1.5; fill: none; stroke-dasharray: 6 5; marker-end: url(#seta-cinza); }
+    </style>
+  </defs>
+
+  <rect width="1400" height="880" fill="#ffffff"/>
+
+  <text x="40" y="38" font-size="22" font-weight="700" fill="#0f172a">Arquitetura do pipeline · Qualidade do Ar</text>
+
+  <rect x="20" y="60" width="1360" height="800" rx="16" fill="#f8fafc" stroke="#cbd5e1" stroke-dasharray="8 6"/>
+  <text x="40" y="852" class="grupo">DOCKER · REDE mybridge</text>
+
+  <!-- Airflow -->
+  <rect x="50" y="85" width="1300" height="90" rx="12" fill="#ecfeff" stroke="#0e7490" stroke-width="1.5"/>
+  <text x="75" y="118" class="titulo">Apache Airflow · DAG airquality_pipeline</text>
+  <text x="75" y="142" class="sub">create_kafka_topic → run_producer → run_spark_job → validate_output → bronze_ingest → silver_merge</text>
+  <text x="75" y="161" class="sub">→ gold_aggregations → load_postgres → validate_postgres   (jobs PySpark executados com spark-submit)</text>
+
+  <path d="M175,175 V255" class="tracejada"/>
+  <path d="M550,175 V255" class="tracejada"/>
+  <path d="M950,175 V255" class="tracejada"/>
+
+  <text x="50" y="230" class="grupo">PIPELINE BASE</text>
+
+  <!-- MinIO raw -->
+  <rect x="60" y="260" width="230" height="100" rx="10" fill="#fef2f2" stroke="#b91c1c" stroke-width="1.5"/>
+  <text x="80" y="292" class="titulo">MinIO</text>
+  <text x="80" y="315" class="sub">bucket air-quality</text>
+  <text x="80" y="335" class="sub">raw/airquality.csv</text>
+
+  <!-- Kafka -->
+  <rect x="420" y="260" width="260" height="100" rx="10" fill="#f1f5f9" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="440" y="292" class="titulo">Kafka · tópico sensor_raw</text>
+  <text x="440" y="315" class="sub">kafka1 · kafka2 · zookeeper</text>
+  <text x="440" y="335" class="sub">Kafka UI :8083</text>
+
+  <!-- Parquet -->
+  <rect x="820" y="260" width="260" height="100" rx="10" fill="#fef2f2" stroke="#b91c1c" stroke-width="1.5"/>
+  <text x="840" y="292" class="titulo">MinIO · Parquet</text>
+  <text x="840" y="315" class="sub">processed/airquality/</text>
+  <text x="840" y="335" class="sub">particionado por year/month</text>
+
+  <!-- Jupyter -->
+  <rect x="1140" y="260" width="200" height="100" rx="10" fill="#fffbeb" stroke="#b45309" stroke-width="1.5"/>
+  <text x="1160" y="292" class="titulo">Spark + Jupyter</text>
+  <text x="1160" y="315" class="sub">notebooks 01 e 02</text>
+  <text x="1160" y="335" class="sub">exploração · :8889</text>
+
+  <path d="M290,310 H415" class="linha"/>
+  <text x="300" y="300" class="rotulo">producer.py · JSON</text>
+  <path d="M680,310 H815" class="linha"/>
+  <text x="690" y="300" class="rotulo">PySpark</text>
+  <text x="690" y="330" class="rotulo">tratamento</text>
+  <path d="M1080,310 H1135" class="tracejada"/>
+
+  <!-- Lakehouse -->
+  <text x="620" y="418" class="grupo">EVOLUÇÃO · LAKEHOUSE E CONSULTA</text>
+  <rect x="50" y="430" width="880" height="175" rx="12" fill="#fafaf9" stroke="#a8a29e" stroke-width="1.2"/>
+  <text x="70" y="455" class="sub" font-weight="700">MinIO · lakehouse/ (Delta Lake)</text>
+
+  <rect x="80" y="480" width="240" height="100" rx="10" fill="#fff7ed" stroke="#c2410c" stroke-width="1.5"/>
+  <text x="100" y="512" class="titulo">Bronze</text>
+  <text x="100" y="535" class="sub">mensagens cruas do Kafka</text>
+  <text x="100" y="555" class="sub">append por execução</text>
+
+  <rect x="370" y="480" width="240" height="100" rx="10" fill="#f8fafc" stroke="#64748b" stroke-width="1.5"/>
+  <text x="390" y="512" class="titulo">Silver</text>
+  <text x="390" y="535" class="sub">dados tratados</text>
+  <text x="390" y="555" class="sub">MERGE por datetime</text>
+
+  <rect x="660" y="480" width="250" height="100" rx="10" fill="#fefce8" stroke="#a16207" stroke-width="1.5"/>
+  <text x="680" y="512" class="titulo">Gold</text>
+  <text x="680" y="535" class="sub">perfil por hora · resumo diário</text>
+  <text x="680" y="555" class="sub">alertas NO₂ 1 h e CO 8 h</text>
+
+  <path d="M550,360 V400 H290 V475" class="linha"/>
+  <text x="560" y="392" class="rotulo">lakehouse.py</text>
+  <path d="M320,530 H365" class="linha"/>
+  <path d="M610,530 H655" class="linha"/>
+  <path d="M910,530 H1240 V365" class="tracejada"/>
+
+  <!-- Consulta -->
+  <rect x="500" y="690" width="260" height="100" rx="10" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="520" y="722" class="titulo">PostgreSQL · postgres-dw</text>
+  <text x="520" y="745" class="sub">readings · gold_* · views</text>
+  <text x="520" y="765" class="sub">:5432</text>
+
+  <rect x="170" y="690" width="220" height="100" rx="10" fill="#f8fafc" stroke="#64748b" stroke-width="1.5"/>
+  <text x="190" y="722" class="titulo">pgAdmin</text>
+  <text x="190" y="745" class="sub">consultas SQL</text>
+  <text x="190" y="765" class="sub">:5050</text>
+
+  <rect x="880" y="690" width="240" height="100" rx="10" fill="#fff1f2" stroke="#be123c" stroke-width="1.5"/>
+  <text x="900" y="722" class="titulo">Streamlit</text>
+  <text x="900" y="745" class="sub">dashboard</text>
+  <text x="900" y="765" class="sub">:8501</text>
+
+  <path d="M490,580 V640 H580 V685" class="linha"/>
+  <path d="M785,580 V640 H680 V685" class="linha"/>
+  <text x="595" y="632" class="rotulo">JDBC</text>
+  <path d="M500,740 H395" class="linha"/>
+  <path d="M760,740 H875" class="linha"/>
+  <text x="772" y="730" class="rotulo">SQL</text>
+</svg>

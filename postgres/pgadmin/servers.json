@@ -1,0 +1,13 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "airquality",
+      "Group": "Servers",
+      "Host": "postgres-dw",
+      "Port": 5432,
+      "MaintenanceDB": "airquality",
+      "Username": "admin",
+      "SSLMode": "prefer"
+    }
+  }
+}

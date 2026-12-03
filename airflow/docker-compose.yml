@@ -13,12 +13,13 @@ services:
       - airflow-net
 
   airflow-webserver:
-    image: apache/airflow:2.6.0-python3.9
+    build: .
+    image: airflow-bigdata:2.6.0
     environment:
       - AIRFLOW__CORE__EXECUTOR=LocalExecutor
       - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://airflow:airflow@postgres/airflow
       - AIRFLOW__CORE__LOAD_EXAMPLES=False
-      #CHAVEFERNET
+      - AIRFLOW__CORE__FERNET_KEY=ldAppe2YIkrOQqfp8p5_GH_oqeCwnw0cs6KPQ3GGHAw=
     volumes:
       - ./dags:/opt/airflow/dags
       - ./logs:/opt/airflow/logs
@@ -27,29 +28,33 @@ services:
       - "8080:8080"
     networks:
       - airflow-net
+      - mybridge
     depends_on:
       - postgres
     command: bash -c "airflow db init && airflow webserver"
 
   airflow-scheduler:
-    image: apache/airflow:2.6.0-python3.9
+    build: .
+    image: airflow-bigdata:2.6.0
     environment:
       - AIRFLOW__CORE__EXECUTOR=LocalExecutor
       - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://airflow:airflow@postgres/airflow
       - AIRFLOW__CORE__LOAD_EXAMPLES=False
-      #CHAVEFERNET
+      - AIRFLOW__CORE__FERNET_KEY=ldAppe2YIkrOQqfp8p5_GH_oqeCwnw0cs6KPQ3GGHAw=
     volumes:
       - ./dags:/opt/airflow/dags
       - ./logs:/opt/airflow/logs
       - ./plugins:/opt/airflow/plugins
     networks:
       - airflow-net
+      - mybridge
     depends_on:
       - postgres
     command: bash -c "airflow scheduler"
 
   airflow-init:
-    image: apache/airflow:2.6.0-python3.9
+    build: .
+    image: airflow-bigdata:2.6.0
     environment:
       - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://airflow:airflow@postgres/airflow
     networks:
@@ -64,6 +69,9 @@ services:
 
 networks:
   airflow-net:
+  mybridge:
+    name: mybridge
+    external: true
 
 volumes:
   postgres-db-volume:

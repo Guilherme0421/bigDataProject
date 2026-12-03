@@ -1,0 +1,15 @@
+# Dados e estado gerados pelos contêineres (não versionar)
+minio/minio-data/
+minio/minio-backup/
+airflow/logs/
+airflow/postgresql_data/
+spark/config/
+
+# Segredos gerados localmente
+airflow/fernet_key.txt
+.env
+
+# Python / Jupyter
+__pycache__/
+*.pyc
+.ipynb_checkpoints/

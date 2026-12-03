@@ -1,0 +1,24 @@
+services:
+  streamlit:
+    build: .
+    image: airquality-streamlit
+    container_name: streamlit
+    hostname: streamlit
+    restart: unless-stopped
+    environment:
+      POSTGRES_HOST: postgres-dw
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: airquality
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin
+    volumes:
+      - ./app.py:/app/app.py
+    ports:
+      - "8501:8501"
+    networks:
+      - mybridge
+
+networks:
+  mybridge:
+    name: mybridge
+    external: true

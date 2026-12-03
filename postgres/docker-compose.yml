@@ -1,0 +1,49 @@
+services:
+  postgres-dw:
+    image: postgres:16
+    container_name: postgres-dw
+    hostname: postgres-dw
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin
+      POSTGRES_DB: airquality
+    volumes:
+      - postgres-dw-data:/var/lib/postgresql/data
+      - ./init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d airquality"]
+      interval: 5s
+      retries: 10
+    networks:
+      - mybridge
+
+  pgadmin:
+    image: dpage/pgadmin4:8.14
+    container_name: pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@admin.com
+      PGADMIN_DEFAULT_PASSWORD: admin
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+    volumes:
+      - pgadmin-data:/var/lib/pgadmin
+      - ./pgadmin/servers.json:/pgadmin4/servers.json:ro
+    ports:
+      - "5050:80"
+    depends_on:
+      - postgres-dw
+    networks:
+      - mybridge
+
+networks:
+  mybridge:
+    name: mybridge
+    external: true
+
+volumes:
+  postgres-dw-data:
+  pgadmin-data:
